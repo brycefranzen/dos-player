@@ -22,11 +22,51 @@ test/run.sh                                 # browser tests of the web layer
 tools/patch-jsdos.sh                        # regenerate the patched emulator runtime
 ```
 
-Release checklist for a change:
-1. Edit code (mostly `app/assets/web/`).
-2. Run `test/run.sh`.
-3. Bump `versionCode` + `versionName` in `app/AndroidManifest.xml` and the matching `--version-code/--version-name` in `build.sh`.
-4. `./build.sh`, then `adb install -r DOSPlayer.apk`.
+## Updating the app on your phone (keeping your games and saves)
+
+Android keeps an app's data (imported games, control layouts, save slots) across
+an update only if **all three** of these hold:
+
+1. The new APK is signed with **the same keystore** (`keystore/dosplayer.jks`). Restore it from your backup first if this is a fresh clone.
+2. You install with **`adb install -r`**, which replaces the app in place. **Never uninstall first**: uninstalling deletes all app data.
+3. The `versionCode` is **not lower** than the installed one. Android refuses downgrades.
+
+Steps:
+
+```sh
+# 1. Edit code (mostly app/assets/web/), then run the browser tests
+test/run.sh
+
+# 2. Bump the version in BOTH places (versionCode must be an integer that goes up):
+#    app/AndroidManifest.xml  android:versionCode / android:versionName
+#    build.sh                 --version-code / --version-name
+
+# 3. Build, signing with your keystore. With no env var set, the build asks for the password:
+./build.sh
+#    Or, to skip the prompt for a session, load the password without echoing it
+#    or leaving it in shell history:
+read -rs DOSPLAYER_KS_PASS && export DOSPLAYER_KS_PASS
+./build.sh
+
+# 4. Install over the existing app (phone connected, USB debugging on)
+/opt/android-sdk/adb install -r DOSPlayer.apk
+```
+
+Don't write the password inline (`DOSPLAYER_KS_PASS=secret ./build.sh`): it ends
+up in your shell history. Paste it into the prompt or the `read -rs` above.
+
+If the install fails:
+
+| Error | Cause | Fix |
+|---|---|---|
+| `INSTALL_FAILED_UPDATE_INCOMPATIBLE` / "signatures do not match" | built with a different keystore | restore the original `keystore/dosplayer.jks` and rebuild. **Don't uninstall** unless you accept losing all app data. |
+| `INSTALL_FAILED_VERSION_DOWNGRADE` | `versionCode` is lower than the installed one | bump `versionCode` above the installed one (`adb shell dumpsys package com.dosplayer \| grep versionCode`) |
+| `keystore password was incorrect` from the build | wrong password | use the password stored in your password manager |
+| `adb: no devices/emulators found` | phone not visible over USB | see "Installing on a phone" below |
+
+To check that a build is signed with the same key as the installed app, compare
+`apksigner verify --print-certs DOSPlayer.apk` against the certificate digest you
+recorded. For the original key it's SHA-256 `2e0c3fa4994a03e8e138d16f50f2f5c6119f6622b97cd86a34f003b989f9e56f`.
 
 ---
 
@@ -212,6 +252,20 @@ For on-device debugging, `adb logcat | grep DosPlayer` shows the page's console 
 - A game that writes outside `C:\<ROOT>` (e.g. straight to `C:\`) won't have those files synced back.
 - Save slots are tied to the runtime version (see the gotcha above).
 
-## Licenses
-js-dos and DOSBox are GPL-2 (`app/assets/web/jsdos/LICENSE`). Distributing this
-APK means the GPL applies to those parts.
+## License
+
+DOS Player is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 2 of the License, or (at your option) any later
+version. See [`LICENSE`](LICENSE). SPDX: `GPL-2.0-or-later`.
+
+This program is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE.
+
+Copyright (C) 2026 DOS Player contributors.
+
+Bundled third-party code:
+- **js-dos 6.22.60** (`app/assets/web/jsdos/`) and the **DOSBox** emulator compiled into it are GPL-2
+  (`app/assets/web/jsdos/LICENSE`). `wdosbox-p1.*` are modified versions of the original
+  js-dos files kept in `tools/`. `tools/patch-jsdos.sh` documents the changes.
