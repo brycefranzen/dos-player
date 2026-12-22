@@ -18,7 +18,7 @@ echo "› compiling resources"
 "$BT/aapt2" compile --dir app/res -o "$OUT/res/"
 "$BT/aapt2" link -o "$OUT/base.apk" -I "$JAR" --manifest app/AndroidManifest.xml \
   -A app/assets --java "$OUT/gen" "$OUT"/res/*.flat \
-  --min-sdk-version 24 --target-sdk-version 34 --version-code 3 --version-name 1.2 \
+  --min-sdk-version 24 --target-sdk-version 34 --version-code 10 --version-name 1.9 \
   -0 wasm.js
 
 echo "› compiling java"
