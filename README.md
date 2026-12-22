@@ -16,7 +16,7 @@ calls aapt2, javac, d8, zipalign and apksigner directly.
 ## Quick reference
 
 ```sh
-./build.sh                                  # build DOSPlayer.apk
+./build.sh                                  # build DOSPlayer.apk (asks for the keystore password)
 /opt/android-sdk/adb install -r DOSPlayer.apk   # install over the existing app (keeps data)
 test/run.sh                                 # browser tests of the web layer
 tools/patch-jsdos.sh                        # regenerate the patched emulator runtime
@@ -49,11 +49,33 @@ yes | sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=$PWD/sdk "build-tools;3
 
 ## Signing key (important)
 
-The first `./build.sh` creates `keystore/dosplayer.jks` (store and key password:
-`dosplayer`, alias `dosplayer`). It is **git-ignored on purpose. Back it up
-somewhere private.** Android only installs an update over the existing app if it
-is signed with the same key. A new key means uninstalling first, which deletes
-every imported game, layout and save slot on the phone.
+`build.sh` signs with `keystore/dosplayer.jks` (alias `dosplayer`, PKCS12), or
+with whatever `$DOSPLAYER_KEYSTORE` points to. The password comes from
+`$DOSPLAYER_KS_PASS`; if that's unset, the build asks for it. If no keystore
+exists, the first build creates one with the password you give it.
+
+- **The keystore is git-ignored and must never be committed.** Its private key
+  is what Android uses to decide that an APK is a legitimate update of the
+  installed app. With the key, anyone could ship an "update" that takes over
+  the app's data on every phone that installed your release.
+- **Back it up privately.** Android only installs an update over the existing
+  app if it's signed with the same key. Losing the key means users must
+  uninstall, which deletes their games, layouts and save slots.
+- **Building from a fork:** your first build generates your own key. APKs signed
+  with different keys can't update each other, so to switch between an official
+  release and your own build, uninstall first.
+
+To change the keystore password (the key, and so the app's identity, stays the same):
+
+```sh
+toolchain/jdk/bin/keytool -storepasswd -keystore keystore/dosplayer.jks
+```
+
+To check which key signed an APK:
+
+```sh
+toolchain/sdk/build-tools/34.0.0/apksigner verify --print-certs DOSPlayer.apk
+```
 
 ## Installing on a phone
 
