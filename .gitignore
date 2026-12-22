@@ -1,0 +1,25 @@
+# Downloaded build toolchain (~500 MB; see README "Setting up the toolchain")
+/toolchain/
+
+# Build outputs
+/build/
+/DOSPlayer.apk
+/DOSPlayer.apk.idsig
+*.apk
+*.idsig
+
+# Release signing key: PRIVATE, never commit. Back it up somewhere safe instead.
+/keystore/
+*.jks
+*.keystore
+
+# Test harness
+/test/node_modules/
+/test/shots/
+/test/package-lock.json
+
+# Editor / OS clutter
+.DS_Store
+.idea/
+.vscode/
+*.swp

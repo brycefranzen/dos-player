@@ -1,0 +1,195 @@
+# DOS Player (Android)
+
+An Android app for playing MS-DOS games. Pick a game folder, .ZIP or .EXE, choose
+the program that starts it, and play with configurable on-screen controls, a full
+DOS keyboard, a touch mouse, and 10 save-state slots per game.
+
+DOSBox runs as WebAssembly (js-dos 6.22.60, GPL-2) inside a WebView, hosted by a
+single-file Java shell. The build has **no Gradle and no AndroidX**: `build.sh`
+calls aapt2, javac, d8, zipalign and apksigner directly.
+
+- Package: `com.dosplayer`, min SDK 24 (Android 7), target SDK 34
+- Current version: see `versionCode`/`versionName` in `app/AndroidManifest.xml` **and** `build.sh` (keep both in sync)
+
+---
+
+## Quick reference
+
+```sh
+./build.sh                                  # build DOSPlayer.apk
+/opt/android-sdk/adb install -r DOSPlayer.apk   # install over the existing app (keeps data)
+test/run.sh                                 # browser tests of the web layer
+tools/patch-jsdos.sh                        # regenerate the patched emulator runtime
+```
+
+Release checklist for a change:
+1. Edit code (mostly `app/assets/web/`).
+2. Run `test/run.sh`.
+3. Bump `versionCode` + `versionName` in `app/AndroidManifest.xml` and the matching `--version-code/--version-name` in `build.sh`.
+4. `./build.sh`, then `adb install -r DOSPlayer.apk`.
+
+---
+
+## Setting up the toolchain
+
+`toolchain/` is git-ignored (~500 MB). To recreate it on Linux x64:
+
+```sh
+mkdir -p toolchain && cd toolchain
+curl -sSL -o jdk.tar.gz "https://api.adoptium.net/v3/binary/latest/17/ga/linux/x64/jdk/hotspot/normal/eclipse"
+curl -sSL -o cmdline.zip "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+tar xzf jdk.tar.gz && mv jdk-17* jdk && rm jdk.tar.gz
+mkdir -p sdk/cmdline-tools && unzip -q cmdline.zip -d sdk/cmdline-tools \
+  && mv sdk/cmdline-tools/cmdline-tools sdk/cmdline-tools/latest && rm cmdline.zip
+export JAVA_HOME=$PWD/jdk
+yes | sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=$PWD/sdk "build-tools;34.0.0" "platforms;android-34"
+```
+
+`adb` is expected at `/opt/android-sdk/adb` (any platform-tools `adb` works).
+
+## Signing key (important)
+
+The first `./build.sh` creates `keystore/dosplayer.jks` (store and key password:
+`dosplayer`, alias `dosplayer`). It is **git-ignored on purpose. Back it up
+somewhere private.** Android only installs an update over the existing app if it
+is signed with the same key. A new key means uninstalling first, which deletes
+every imported game, layout and save slot on the phone.
+
+## Installing on a phone
+
+Turn on USB debugging (Settings → About phone → tap Build number 7×, then
+Developer options → USB debugging) and accept the "Allow USB debugging?" prompt.
+`adb devices` should list the phone. If it doesn't show up, check `lsusb` and
+`dmesg`: "Cannot enable. Maybe the USB cable is bad?" means a cable or port
+problem. Without a cable, copy the APK to the phone (e.g. Google Drive) and open it.
+
+---
+
+## Project layout
+
+```
+app/
+  AndroidManifest.xml
+  res/drawable/ic_launcher.xml        vector launcher icon
+  src/com/dosplayer/MainActivity.java the whole native side
+  assets/web/                         the app UI (served to the WebView)
+    index.html, js/library.js         game library + per-game settings
+    play.html,  js/play.js            player: emulator boot, controls, editor, keyboard, mouse, menu, save sync, save states
+    js/savestate.js                   full-machine snapshot/restore
+    js/keys.js                        DOS key table + D-pad schemes + save-state actions
+    js/store.js                       localStorage settings/layouts, toast, bottom sheet, h() DOM helper
+    css/app.css, css/play.css
+    jsdos/js-dos.js                   js-dos 6.22.60 loader (unmodified)
+    jsdos/wdosbox-p1.js, .wasm.js     PATCHED emulator runtime (generated, see below)
+tools/
+  patch-jsdos.sh                      regenerates jsdos/wdosbox-p1.* from the originals
+  patch-wasm.js                       adds wasm global exports
+  wdosbox.js.orig, wdosbox.wasm.orig  pristine js-dos 6.22.60 runtime files
+test/                                 desktop-Chrome test harness (see Testing)
+build.sh
+```
+
+## How it works
+
+### Native shell (`MainActivity.java`)
+- One fullscreen, immersive `WebView`. It loads `https://appassets.androidplatform.net/web/index.html`.
+- `shouldInterceptRequest` serves that fake origin:
+  - `/web/...` from APK assets
+  - `/games/...` from `filesDir/games/` (path-traversal checked)
+- JS bridge `window.Native`:
+  - `listGames`, `getManifest`
+  - `importFolder`, `importFiles`
+  - `deleteGame`, `renameGame`
+  - `writeFile` (save sync)
+  - `beginState` / `appendState` / `endState`, `listStates`, `deleteState` (save slots)
+  - `haptic`
+- Import runs on a background thread and reports through `onImportProgress` / `onImportDone` / `onImportError`.
+  - Folder: Storage Access Framework tree, copied recursively.
+  - .ZIP: extracted. A single top-level folder becomes the game folder.
+  - Loose files: copied into one folder.
+- Back button calls `window.handleBack()`. `onPause` calls `window.onAppPause()` (flushes saves) before pausing the WebView.
+
+### On-device storage (`filesDir/games/<id>/`)
+```
+meta.json                {id, name, root, exes[], added}
+files/<ROOT>/...         the game; <ROOT> is an 8-char DOS-safe name (C:\<ROOT>)
+states/slotN.dps         gzip save state (N = 1..10)
+states/slotN.json        {time, thumb (jpeg data URL), size}
+```
+Per-game settings and control layouts live in WebView localStorage:
+- `dosplayer:game:<id>` → `{exe, args, cycles, aspect, mouse, slot}`
+- `dosplayer:layout:<id>` → `{opacity, haptics, hidden, landscape:[...], portrait:[...]}`
+
+### Player (`play.js`)
+- Boot:
+  1. `Dos(canvas, {wdosboxUrl: 'jsdos/wdosbox-p1.js', cycles, autolock:false})`.
+  2. Fetch every game file and `fs.createFile` it into the emscripten FS root, so `C:\` is the FS root.
+  3. `main(['-c', 'cd \\ROOT\\SUB', '-c', 'GAME.EXE args'])`.
+- **Don't await `main()`.** js-dos' "ready" ping never comes when a program switches straight into graphics mode. The player builds its own `ci = { dos: fs.dos, simulateKeyEvent: sendKey }`.
+- Keys are synthetic `KeyboardEvent`s with a forced `keyCode`, dispatched on the canvas (SDL1 listens on `document`). Mouse input is synthetic `MouseEvent`s on the canvas. A transparent `#touch` layer catches screen touches so the browser doesn't generate its own mouse events.
+- The canvas lives in a `#frame` wrapper that is sized and positioned. Emscripten rewrites the canvas' inline style on video mode changes.
+- Controls:
+  - Positions are fractions of the viewport; sizes are % of the smaller screen side (vmin).
+  - Portrait and landscape have separate layouts.
+  - Pointer capture plus hit-testing lets a finger slide between buttons. The D-pad is 8-way.
+  - Virtual keys with code ≤ −10 (save/load/slot) are player actions, not DOS keys.
+- Save sync: every 20 s, when the page is hidden, and on exit. Files in `C:\<ROOT>` with a newer mtime than the last sync are written back through `Native.writeFile`.
+
+### Save states (`savestate.js`)
+A snapshot holds:
+- the **whole wasm linear memory**
+- the **wasm globals**: stack pointer and Asyncify state
+- the **JS-side runtime state**:
+  - `Asyncify.currData` / `dataInfo`
+  - SDL surfaces and palette (the screen surface is rebuilt and the canvas resized)
+  - open emscripten FS streams (reopened at the same fds and positions)
+  - `SDL.startTime` and a monotonic `clockOffset`, so time continues from the saved moment
+  - the canvas pixels
+
+This works because page JS only ever runs while the wasm code is suspended in an Asyncify sleep. Swapping everything inside one JS task is consistent, and the already-pending wake-up timer resumes the restored stack. The format is `gzip([u32 magic "DPS1"][u32 jsonLen][json meta][memory][canvas RGBA])`, about 270 KB.
+
+Loading does **not** roll back game files on disk; neither do most emulators. A state records `runtime: 'jsdos-6.22.60-p1'` (`RUNTIME_ID` in play.js) and refuses to load into a different runtime.
+
+### The patched runtime (`tools/patch-jsdos.sh`)
+Save states need things the stock js-dos build hides:
+- `patch-wasm.js` rewrites the wasm export section to export all defined globals as `g0..gN`.
+- The `wdosbox.js` patch:
+  - adds `Module.Asyncify`, `Module.Browser` and `Module.resizeHeap`
+  - adds `Module.clockOffset` to `clock_gettime(CLOCK_MONOTONIC)`
+
+**Gotcha: js-dos caches the runtime in IndexedDB by URL**, in the database `js-dos-cache (6.22.60)`. If you change the patch, bump the name: `NAME=wdosbox-p2` in `patch-jsdos.sh`, `wdosboxUrl` in `play.js`, and `RUNTIME_ID` in `play.js`. Then delete the old `wdosbox-p1.*` files. Otherwise phones keep running the cached old runtime. That cache is what caused "Save states are not supported" in v1.1.
+
+---
+
+## Testing
+
+`test/run.sh` serves `app/assets/web` to headless Chrome through Playwright route
+interception, which mimics `shouldInterceptRequest`. It injects a mock
+`window.Native` that writes to a temporary copy of `test/games/`.
+
+The two test "games" are tiny hand-assembled .COM programs:
+- **KEYTEST**: echoes keys until Esc.
+- **GFX**: switches to VGA mode 13h and draws one colored bar per keypress; Esc returns to text mode.
+
+The tests cover:
+- the library and the on-screen keyboard
+- save-file write-back
+- the controls editor and portrait layout
+- save/load in graphics mode
+- loading across text/graphics mode switches
+- loading after a full emulator restart
+
+Each save-state line prints the expected bar count in parentheses. Screenshots go to `test/shots/`.
+
+Requirements: Node, Google Chrome at `/usr/bin/google-chrome`. `run.sh` installs `playwright-core` the first time.
+
+For on-device debugging, `adb logcat | grep DosPlayer` shows the page's console messages.
+
+## Known limitations
+- Mouse games work best with "Trackpad" mode. DOSBox's absolute mouse mapping can drift in some games.
+- A game that writes outside `C:\<ROOT>` (e.g. straight to `C:\`) won't have those files synced back.
+- Save slots are tied to the runtime version (see the gotcha above).
+
+## Licenses
+js-dos and DOSBox are GPL-2 (`app/assets/web/jsdos/LICENSE`). Distributing this
+APK means the GPL applies to those parts.

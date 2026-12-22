@@ -1,0 +1,7 @@
+{
+  "name": "dosplayer-tests",
+  "private": true,
+  "description": "Drives the web layer in desktop Chrome with a mocked Android shell",
+  "scripts": { "test": "./run.sh" },
+  "devDependencies": { "playwright-core": "^1.0.0" }
+}
