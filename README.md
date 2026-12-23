@@ -11,6 +11,11 @@ calls aapt2, javac, d8, zipalign and apksigner directly.
 - Package: `com.dosplayer`, min SDK 24 (Android 7), target SDK 34
 - Current version: see `versionCode`/`versionName` in `app/AndroidManifest.xml` **and** `build.sh` (keep both in sync)
 
+> **New: DOS Emulator.** `emulator/` holds a native rebuild of this app. It runs DOSBox (DOSBox Pure)
+> as native code, with no WebView, and uses a fraction of the CPU. It's a separate app (`com.dosemulator`,
+> "DOS Emulator") that installs next to this one. Build it with `./build-emulator.sh`;
+> see [`emulator/README.md`](emulator/README.md).
+
 ---
 
 ## Quick reference
@@ -266,6 +271,8 @@ FOR A PARTICULAR PURPOSE.
 Copyright (C) 2026 DOS Player contributors.
 
 Bundled third-party code:
+- **DOSBox Pure** (GPL-2.0-or-later) is compiled into the DOS Emulator app (`emulator/`). Its source is
+  fetched at a pinned commit by `tools/fetch-dosbox-pure.sh` from https://codeberg.org/schelling/dosbox-pure.
 - **js-dos 6.22.60** (`app/assets/web/jsdos/`) and the **DOSBox** emulator compiled into it are GPL-2
   (`app/assets/web/jsdos/LICENSE`). `wdosbox-p1.*` are modified versions of the original
   js-dos files kept in `tools/`. `tools/patch-jsdos.sh` documents the changes.
