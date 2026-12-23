@@ -38,7 +38,10 @@ public class LibraryActivity extends Activity {
 
     static final String[][] CPU = {
             {"auto", "Auto (recommended)"}, {"max", "Max (fast games)"},
-            {"2750", "~286 (12 MHz)"}, {"7800", "~386 (33 MHz)"}, {"26800", "~486 (66 MHz)"}, {"77000", "Pentium (100 MHz)"},
+            {"2750", "~286 (12 MHz)"}, {"7800", "~386 (33 MHz)"}, {"26800", "~486 (66 MHz)"},
+            {"36000", "Fast 486 (36k cycles)"}, {"46000", "Faster 486 (46k cycles)"},
+            {"56000", "Slow Pentium (56k cycles)"}, {"66000", "Pentium-ish (66k cycles)"},
+            {"77000", "Pentium (100 MHz)"},
     };
     static final String[][] ASPECT = {{"4:3", "Classic 4:3"}, {"stretch", "Stretch to screen"}, {"native", "Square pixels"}};
     static final String[][] MOUSE = {{"off", "Off (keyboard only)"}, {"tap", "Touch = point & click"}, {"trackpad", "Trackpad (drag moves, tap clicks)"}};
