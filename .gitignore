@@ -23,3 +23,7 @@
 .idea/
 .vscode/
 *.swp
+
+# Native emulator app: fetched core sources and build output
+/emulator/third_party/
+/DOSEmulator.apk
